@@ -1,0 +1,80 @@
+version: 1
+description: Expected PCI-DSS segmentation model for the simulated CDE.
+
+zones:
+  dmz:
+    purpose: Public ingress and reverse proxy controls.
+    cidr: 172.28.10.0/24
+    cde: false
+  corp:
+    purpose: Corporate user and back-office systems.
+    cidr: 172.28.20.0/24
+    cde: false
+  cde_app:
+    purpose: Payment application and tokenization services.
+    cidr: 172.28.30.0/24
+    cde: true
+  cde_data:
+    purpose: CDE database subnet.
+    cidr: 172.28.40.0/24
+    cde: true
+  mgmt:
+    purpose: Administrative jumpbox network.
+    cidr: 172.28.50.0/24
+    cde: false
+  monitoring:
+    purpose: Security logging and evidence collection.
+    cidr: 172.28.60.0/24
+    cde: false
+
+allowed_flows:
+  - source: internet
+    destination: edge-waf
+    port: 8443
+    reason: Customer payment ingress.
+  - source: edge-waf
+    destination: payment-api
+    port: 8080
+    reason: Reverse proxy to payment API.
+  - source: payment-api
+    destination: token-vault
+    port: 8080
+    reason: Tokenize PAN before persistence.
+  - source: payment-api
+    destination: cde-postgres
+    port: 5432
+    reason: Persist transaction record with token and last4 only.
+  - source: payment-api
+    destination: log-collector
+    port: 8080
+    reason: Send security events.
+  - source: token-vault
+    destination: log-collector
+    port: 8080
+    reason: Send tokenization audit events.
+  - source: corp-app
+    destination: edge-waf
+    port: 8080
+    reason: Corporate users may reach public DMZ service.
+  - source: jumpbox
+    destination: edge-waf
+    port: 8080
+    reason: Management validates public service health.
+
+denied_flows:
+  - source: corp-app
+    destination: payment-api
+    port: 8080
+    reason: Corporate network must not directly access CDE application tier.
+  - source: corp-app
+    destination: cde-postgres
+    port: 5432
+    reason: Corporate network must not directly access CDE data tier.
+  - source: edge-waf
+    destination: cde-postgres
+    port: 5432
+    reason: DMZ must not access CDE database directly.
+  - source: jumpbox
+    destination: cde-postgres
+    port: 5432
+    reason: Administrative access should be brokered and audited, not direct to database.

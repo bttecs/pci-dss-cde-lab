@@ -1,0 +1,165 @@
+name: pci-dss-cde-lab
+
+services:
+  edge-waf:
+    image: nginx:1.27-alpine
+    container_name: pci-edge-waf
+    depends_on:
+      - payment-api
+    ports:
+      - "8443:8080"
+    volumes:
+      - ./configs/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      dmz:
+        ipv4_address: 172.28.10.10
+      cde_app:
+        ipv4_address: 172.28.30.10
+      monitoring:
+        ipv4_address: 172.28.60.10
+    labels:
+      pci.zone: dmz
+      pci.control: "1.2.1,1.3.1,6.4.2"
+
+  payment-api:
+    build: ./services/payment-api
+    container_name: pci-payment-api
+    environment:
+      DB_HOST: cde-postgres
+      DB_NAME: payments
+      DB_USER: payments_app
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      TOKEN_VAULT_URL: http://token-vault:8080/tokenize
+      LOG_COLLECTOR_URL: http://log-collector:8080/events
+      LOG_SHARED_KEY: ${LOG_SHARED_KEY}
+    depends_on:
+      - token-vault
+      - cde-postgres
+      - log-collector
+    networks:
+      cde_app:
+        ipv4_address: 172.28.30.20
+      cde_data:
+        ipv4_address: 172.28.40.20
+      monitoring:
+        ipv4_address: 172.28.60.20
+    labels:
+      pci.zone: cde_app
+      pci.data_handling: "PAN accepted in memory only; token persisted"
+      pci.control: "3.3.1,3.4.1,6.2.4,10.2.1"
+
+  token-vault:
+    build: ./services/token-vault
+    container_name: pci-token-vault
+    environment:
+      TOKEN_PEPPER: ${TOKEN_PEPPER}
+      LOG_COLLECTOR_URL: http://log-collector:8080/events
+      LOG_SHARED_KEY: ${LOG_SHARED_KEY}
+    networks:
+      cde_app:
+        ipv4_address: 172.28.30.30
+      monitoring:
+        ipv4_address: 172.28.60.30
+    labels:
+      pci.zone: cde_app
+      pci.data_handling: "Tokenization boundary"
+      pci.control: "3.4.1,3.5.1,10.2.1"
+
+  cde-postgres:
+    image: postgres:16-alpine
+    container_name: pci-cde-postgres
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - cde_postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    networks:
+      cde_data:
+        ipv4_address: 172.28.40.30
+    labels:
+      pci.zone: cde_data
+      pci.control: "3.2.1,3.3.1,7.2.1,8.2.1"
+
+  corp-app:
+    build: ./services/corp-app
+    container_name: pci-corp-app
+    environment:
+      PUBLIC_PAYMENT_URL: http://edge-waf:8080/health
+      DIRECT_CDE_URL: http://payment-api:8080/health
+    networks:
+      corp:
+        ipv4_address: 172.28.20.20
+      dmz:
+        ipv4_address: 172.28.10.20
+    labels:
+      pci.zone: corp
+      pci.control: "1.2.3"
+
+  jumpbox:
+    image: alpine:3.20
+    container_name: pci-mgmt-jumpbox
+    command: ["sh", "-c", "apk add --no-cache curl bind-tools iproute2 >/dev/null && sleep infinity"]
+    networks:
+      mgmt:
+        ipv4_address: 172.28.50.10
+      dmz:
+        ipv4_address: 172.28.10.30
+    labels:
+      pci.zone: mgmt
+      pci.control: "7.2.1,8.3.1"
+
+  log-collector:
+    build: ./services/log-collector
+    container_name: pci-log-collector
+    environment:
+      LOG_SHARED_KEY: ${LOG_SHARED_KEY}
+    volumes:
+      - ./evidence:/evidence
+    networks:
+      monitoring:
+        ipv4_address: 172.28.60.40
+    labels:
+      pci.zone: monitoring
+      pci.control: "10.2.1,10.3.1,10.5.1"
+
+networks:
+  dmz:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.10.0/24
+  corp:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.20.0/24
+  cde_app:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.30.0/24
+  cde_data:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.40.0/24
+  mgmt:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.50.0/24
+  monitoring:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.60.0/24
+
+volumes:
+  cde_postgres_data:

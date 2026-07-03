@@ -1,0 +1,45 @@
+# Environment variable files — never commit real secrets
+.env
+.env.*
+!.env.example
+
+# Generated evidence (timestamped output from scripts)
+evidence/*
+!evidence/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Docker volumes
+db/data/
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*~
